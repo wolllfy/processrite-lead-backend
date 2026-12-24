@@ -12,6 +12,9 @@ import {initializeEnquiryWorkflow,brandPerformance} from "./lib/enquiry-workflow
 import {brandIntakeSchema,validateBrandIntake,recordBrandIntake,attachBrandIntake,brandFilterSql} from "./lib/brand-intake.js";
 import { databaseOptions } from "./lib/database.js";
 import { mountManagedAccounts } from "./lib/account-adapter.js";
+import { mountPublicAgentApplications, mountAgentAdministration } from "./lib/agent-applications.js";
+import { mountSalesReferrals } from "./lib/sales-referrals.js";
+import { mountSalesDialer } from "./lib/sales-dialer.js";
 import { mountProcessRiteReports } from "./lib/daily-report.js";
 import { mountVapiCalls, callSchema, attachCallStatus } from "./lib/vapi-calls.js";
 import twilio from 'twilio';
@@ -114,7 +117,11 @@ app.use('/api/integrations/residual-market',createResidualRouter({pool,getKey:()
 
 mountVapiCalls(app,{pool,env:process.env,send:message=>getMailer().sendMail(message)});
 mountTwilioSms(app,{pool,env:process.env,lookupMessage:sid=>twilio(process.env.TWILIO_ACCOUNT_SID,process.env.TWILIO_AUTH_TOKEN).messages(sid).fetch()});
+mountPublicAgentApplications(app,{pool,env:process.env});
 mountManagedAccounts(app,{pool,env:process.env,authLimiter});
+mountAgentAdministration(app,{pool,env:process.env,limiter:crmReadLimiter});
+mountSalesReferrals(app,{pool,env:process.env,limiter:crmReadLimiter});
+mountSalesDialer(app,{pool,env:process.env,limiter:crmReadLimiter});
 mountSmsSend(app,{pool,env:process.env,limiter:rateLimit({windowMs:60000,limit:8,handler:rateLimitHandler}),createMessage:message=>twilio(process.env.TWILIO_ACCOUNT_SID,process.env.TWILIO_AUTH_TOKEN,{timeout:15000}).messages.create(message)});
 mountSmsInbox(app,{pool,limiter:crmReadLimiter});
 mountCampaigns(app,{pool,limiter:crmReadLimiter});
@@ -353,6 +360,9 @@ async function ensureSchema() {
  await pool.query(callSchema);
  await pool.query(smsSchema);
  await pool.query(smsSendSchema);
+ if(process.env.AGENT_APPLICATIONS_ENABLED==='true') await pool.query('SELECT id FROM sales_agent_applications LIMIT 0');
+ if(process.env.SALES_REFERRALS_ENABLED==='true') await pool.query('SELECT id FROM sales_referrals LIMIT 0');
+ if(process.env.SALES_CALLBACK_REVIEW_ENABLED==='true') await pool.query('SELECT id FROM sales_callback_queue LIMIT 0');
 }
 
 app.get("/health", async (_req, res) => {
